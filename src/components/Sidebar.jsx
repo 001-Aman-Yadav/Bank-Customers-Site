@@ -19,7 +19,6 @@ export default function Sidebar({ isDark, toggleTheme, isCollapsed, setIsCollaps
 
   const navItems = [
     { name: "Dashboard", path: "/", icon: LayoutDashboard },
-    { name: "Customers", path: "/customers", icon: Users },
     { name: "KYC Verification", path: "/kyc-status", icon: Fingerprint },
     { name: "NPCI Mapping", path: "/npci-status", icon: ShieldCheck },
   ];

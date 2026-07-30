@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "react-hot-toast";
 import { CustomerProvider } from "./context/CustomerContext";
 import Sidebar from "./components/Sidebar";
@@ -59,7 +59,7 @@ export default function App() {
               <div className="max-w-7xl mx-auto">
                 <Routes>
                   <Route path="/" element={<Dashboard />} />
-                  <Route path="/customers" element={<CustomerList />} />
+                  <Route path="/customers" element={<Navigate to="/kyc-status" replace />} />
                   <Route path="/customers/add" element={<CustomerFormPage />} />
                   <Route path="/customers/edit/:id" element={<CustomerFormPage />} />
                   <Route path="/kyc-status" element={<KycStatus />} />

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useCustomers } from "../hooks/useCustomers";
 import { useDebounce } from "../hooks/useDebounce";
 import CustomerTable from "../components/CustomerTable";
@@ -11,21 +11,24 @@ import {
   ChevronLeft,
   ChevronRight,
   Filter,
-  UserX,
   UserCheck,
+  AlertCircle,
   Users
 } from "lucide-react";
 import toast from "react-hot-toast";
 
-const ITEMS_PER_PAGE = 5;
+const ITEMS_PER_PAGE = 8;
 
 export default function CustomerList() {
   const { customers, deleteCustomer } = useCustomers();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All"); // All, Active, Blocked
+  
+  const initialFilter = searchParams.get("filter") || "All";
+  const [statusFilter, setStatusFilter] = useState(initialFilter); 
   const [currentPage, setCurrentPage] = useState(1);
 
   // Modal deletion state
@@ -39,9 +42,17 @@ export default function CustomerList() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setLoading(false);
-    }, 500);
+    }, 400);
     return () => clearTimeout(timer);
   }, []);
+
+  // Sync state if query param changes
+  useEffect(() => {
+    const filterFromUrl = searchParams.get("filter");
+    if (filterFromUrl) {
+      setStatusFilter(filterFromUrl);
+    }
+  }, [searchParams]);
 
   // Filter and search logic
   const filteredCustomers = useMemo(() => {
@@ -50,10 +61,15 @@ export default function CustomerList() {
         customer.fullName.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
         customer.email.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
         customer.accountNumber.includes(debouncedSearch) ||
-        customer.phone.includes(debouncedSearch);
+        customer.phone.includes(debouncedSearch) ||
+        (customer.address || "").toLowerCase().includes(debouncedSearch.toLowerCase());
 
-      const matchesStatus =
-        statusFilter === "All" ? true : customer.status === statusFilter;
+      let matchesStatus = true;
+      if (statusFilter === "Completed") {
+        matchesStatus = customer.kycStatus === "Completed" || customer.npciStatus === "Linked";
+      } else if (statusFilter === "Pending") {
+        matchesStatus = customer.kycStatus === "Pending" || customer.npciStatus === "Pending";
+      }
 
       return matchesSearch && matchesStatus;
     });
@@ -71,13 +87,6 @@ export default function CustomerList() {
     const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
     return filteredCustomers.slice(startIndex, startIndex + ITEMS_PER_PAGE);
   }, [filteredCustomers, currentPage]);
-
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: "INR",
-    }).format(amount);
-  };
 
   const handleEdit = (id) => {
     navigate(`/customers/edit/${id}`);
@@ -119,15 +128,15 @@ export default function CustomerList() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            Customer Database
+            All Registered Customers Data
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Search, filter, and manage bank accounts and profiles.
+            Complete master database of all customers with address and section purpose ("kaam").
           </p>
         </div>
         <Link
           to="/customers/add"
-          className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl text-white bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-600/20 transition-all duration-200 shrink-0 self-start sm:self-auto"
+          className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl text-white bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-600/20 transition-all duration-200 shrink-0 self-start sm:self-auto cursor-pointer font-bold"
         >
           <Plus className="h-4.5 w-4.5" />
           Add Customer
@@ -143,7 +152,7 @@ export default function CustomerList() {
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by name, email, account or phone..."
+            placeholder="Search by name, phone, account, address..."
             className="w-full pl-11 pr-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 transition-all"
           />
         </div>
@@ -151,16 +160,16 @@ export default function CustomerList() {
         {/* Status Filters */}
         <div className="flex gap-1 bg-slate-50 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700/80">
           {[
-            { label: "All Accounts", value: "All", icon: Users },
-            { label: "Active", value: "Active", icon: UserCheck },
-            { label: "Blocked", value: "Blocked", icon: UserX },
+            { label: "All Customers", value: "All", icon: Users },
+            { label: "Completed", value: "Completed", icon: UserCheck },
+            { label: "Pending", value: "Pending", icon: AlertCircle },
           ].map((tab) => {
             const Icon = tab.icon;
             return (
               <button
                 key={tab.value}
                 onClick={() => setStatusFilter(tab.value)}
-                className={`flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-all duration-150 cursor-pointer
+                className={`flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg transition-all duration-150 cursor-pointer
                   ${
                     statusFilter === tab.value
                       ? "bg-white dark:bg-slate-800 text-indigo-650 dark:text-indigo-400 shadow-sm border border-slate-200/50 dark:border-slate-700"

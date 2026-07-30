@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useCustomers } from "../hooks/useCustomers";
 import { useDebounce } from "../hooks/useDebounce";
 import ConfirmModal from "../components/ConfirmModal";
+import CustomerDetailsModal from "../components/CustomerDetailsModal";
 import {
   Fingerprint,
   CheckCircle2,
@@ -18,7 +19,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
-  Users
+  Users,
+  Eye
 } from "lucide-react";
 import toast from "react-hot-toast";
 
@@ -29,6 +31,9 @@ export default function KycStatus() {
   const [searchTerm, setSearchTerm] = useState("");
   const [kycFilter, setKycFilter] = useState("All");
   const [currentPage, setCurrentPage] = useState(1);
+
+  // Full Details Modal State
+  const [viewModalCustomer, setViewModalCustomer] = useState(null);
 
   // Deletion state
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -148,7 +153,7 @@ export default function KycStatus() {
           </p>
         </div>
         <Link
-          to="/customers/add"
+          to="/customers/add?mode=kyc"
           className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl text-white bg-indigo-600 hover:bg-indigo-755 shadow-md transition-all duration-200 shrink-0 self-start sm:self-auto cursor-pointer"
         >
           <Plus className="h-4.5 w-4.5" />
@@ -158,28 +163,34 @@ export default function KycStatus() {
 
       {/* Aggregate Metrics Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Completed */}
-        <div className="bg-white dark:bg-slate-800 rounded-2xl border-l-4 border-emerald-500 p-6 shadow-md">
+        {/* All KYC */}
+        <div 
+          onClick={() => setKycFilter("All")}
+          className={`bg-white dark:bg-slate-800 rounded-2xl border-l-4 border-indigo-500 p-6 shadow-md cursor-pointer transition-all duration-200 hover:scale-[1.01] ${kycFilter === "All" ? "ring-2 ring-indigo-500/50" : ""}`}
+        >
           <div className="flex justify-between items-start">
             <div className="space-y-1">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">KYC Completed</p>
-              <h3 className="text-3xl font-black text-slate-900 dark:text-white">{stats.kycCompleted}</h3>
-              <p className="text-xs text-slate-400 dark:text-slate-500">{kycCompletePercent}% of total accounts</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">ALL KYC</p>
+              <h3 className="text-3xl font-black text-slate-900 dark:text-white">{stats.totalCustomers}</h3>
+              <p className="text-xs text-slate-400 dark:text-slate-500">Total registered KYC profiles</p>
             </div>
-            <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 rounded-xl">
-              <CheckCircle2 className="h-6 w-6" />
+            <div className="p-3 bg-indigo-50 dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400 rounded-xl">
+              <Users className="h-6 w-6" />
             </div>
           </div>
           <div className="mt-3 w-full bg-slate-100 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-            <div className="bg-emerald-500 h-full transition-all duration-550" style={{ width: `${kycCompletePercent}%` }} />
+            <div className="bg-indigo-500 h-full transition-all duration-550" style={{ width: "100%" }} />
           </div>
         </div>
 
-        {/* Pending */}
-        <div className="bg-white dark:bg-slate-800 rounded-2xl border-l-4 border-amber-500 p-6 shadow-md">
+        {/* KYC Pending */}
+        <div 
+          onClick={() => setKycFilter("Pending")}
+          className={`bg-white dark:bg-slate-800 rounded-2xl border-l-4 border-amber-500 p-6 shadow-md cursor-pointer transition-all duration-200 hover:scale-[1.01] ${kycFilter === "Pending" ? "ring-2 ring-amber-500/50" : ""}`}
+        >
           <div className="flex justify-between items-start">
             <div className="space-y-1">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">KYC Pending</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">KYC PENDING</p>
               <h3 className="text-3xl font-black text-slate-900 dark:text-white">{stats.kycPending}</h3>
               <p className="text-xs text-slate-400 dark:text-slate-500">Awaiting verification officers</p>
             </div>
@@ -195,23 +206,23 @@ export default function KycStatus() {
           </div>
         </div>
 
-        {/* Failed */}
-        <div className="bg-white dark:bg-slate-800 rounded-2xl border-l-4 border-rose-500 p-6 shadow-md">
+        {/* KYC Completed */}
+        <div 
+          onClick={() => setKycFilter("Completed")}
+          className={`bg-white dark:bg-slate-800 rounded-2xl border-l-4 border-emerald-500 p-6 shadow-md cursor-pointer transition-all duration-200 hover:scale-[1.01] ${kycFilter === "Completed" ? "ring-2 ring-emerald-500/50" : ""}`}
+        >
           <div className="flex justify-between items-start">
             <div className="space-y-1">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">KYC Failed / Rejected</p>
-              <h3 className="text-3xl font-black text-slate-900 dark:text-white">{stats.kycFailed}</h3>
-              <p className="text-xs text-slate-400 dark:text-slate-500">Requires documents re-submission</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">KYC COMPLETED</p>
+              <h3 className="text-3xl font-black text-slate-900 dark:text-white">{stats.kycCompleted}</h3>
+              <p className="text-xs text-slate-400 dark:text-slate-500">{kycCompletePercent}% of total accounts</p>
             </div>
-            <div className="p-3 bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400 rounded-xl">
-              <XCircle className="h-6 w-6" />
+            <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 rounded-xl">
+              <CheckCircle2 className="h-6 w-6" />
             </div>
           </div>
           <div className="mt-3 w-full bg-slate-100 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
-            <div 
-              className="bg-rose-500 h-full transition-all duration-550" 
-              style={{ width: `${stats.totalCustomers ? Math.round((stats.kycFailed / stats.totalCustomers) * 100) : 0}%` }} 
-            />
+            <div className="bg-emerald-500 h-full transition-all duration-550" style={{ width: `${kycCompletePercent}%` }} />
           </div>
         </div>
       </div>
@@ -235,8 +246,7 @@ export default function KycStatus() {
           {[
             { label: "All KYC", value: "All", icon: Users },
             { label: "Completed", value: "Completed", icon: CheckCircle2 },
-            { label: "Pending", value: "Pending", icon: AlertCircle },
-            { label: "Failed", value: "Failed", icon: XCircle }
+            { label: "Pending", value: "Pending", icon: AlertCircle }
           ].map((tab) => {
             const Icon = tab.icon;
             return (
@@ -348,6 +358,14 @@ export default function KycStatus() {
                     {/* Actions */}
                     <td className="px-6 py-4 whitespace-nowrap text-right">
                       <div className="flex justify-end items-center gap-2">
+                        {/* View Full Customer Details */}
+                        <button
+                          onClick={() => setViewModalCustomer(customer)}
+                          className="p-1.5 rounded-lg text-indigo-600 bg-indigo-50 hover:bg-indigo-100 dark:text-indigo-400 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 transition-colors cursor-pointer"
+                          title="View Full Customer Data"
+                        >
+                          <Eye className="h-4.5 w-4.5" />
+                        </button>
                         {/* Verify Form Modal Action */}
                         <button
                           onClick={() => openKycModal(customer)}
@@ -554,6 +572,14 @@ export default function KycStatus() {
         title="Confirm Customer Deletion"
         message={`Are you sure you want to delete the customer profile for "${customerToDelete?.fullName}"? This action is permanent and cannot be undone.`}
         confirmText="Confirm Delete"
+      />
+
+      {/* Full Customer Data Modal */}
+      <CustomerDetailsModal
+        isOpen={!!viewModalCustomer}
+        onClose={() => setViewModalCustomer(null)}
+        customer={viewModalCustomer}
+        onEdit={(id) => navigate(`/customers/edit/${id}`)}
       />
     </div>
   );

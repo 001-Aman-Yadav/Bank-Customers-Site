@@ -1,28 +1,33 @@
 import { useEffect, useState } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { customerSchema } from "../utils/validation";
 import { useCustomers } from "../hooks/useCustomers";
 import { 
   ArrowLeft, 
-  Save, 
   User, 
   Fingerprint, 
   MapPin, 
-  CreditCard, 
-  Heart,
   AlertCircle,
-  ShieldAlert,
-  Link as LinkIcon
+  Link as LinkIcon,
+  CheckCircle2,
+  CreditCard
 } from "lucide-react";
 import toast from "react-hot-toast";
 
 export default function CustomerFormPage() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { addCustomer, updateCustomer, getCustomerById } = useCustomers();
-  const [activeSection, setActiveSection] = useState("personal");
+  
+  const modeParam = searchParams.get("mode");
+  const showSectionChooser = !modeParam; // Only show chooser card when opened from Dashboard (no mode param)
+
+  const [targetSection, setTargetSection] = useState(
+    modeParam === "npci" ? "npci" : "kyc"
+  );
 
   const isEditMode = !!id;
 
@@ -33,7 +38,6 @@ export default function CustomerFormPage() {
   const {
     register,
     handleSubmit,
-    setValue,
     reset,
     formState: { errors, isSubmitting },
   } = useForm({
@@ -51,8 +55,8 @@ export default function CustomerFormPage() {
       motherName: "",
       panNumber: "",
       aadhaarNumber: "",
-      kycStatus: "Pending",
-      npciStatus: "Pending",
+      kycStatus: "Completed",
+      npciStatus: "Linked",
       // KYC subfields
       kycIdType: "Aadhaar",
       kycDocNumber: "",
@@ -60,17 +64,17 @@ export default function CustomerFormPage() {
       kycVerifyDate: new Date().toISOString().split("T")[0],
       kycRemarks: "",
       // NPCI subfields
-      npciConsentSigned: "No",
-      npciMapperStatus: "Inactive",
-      npciApbStatus: "Disabled",
-      npciDbtStatus: "Inactive",
+      npciConsentSigned: "Yes",
+      npciMapperStatus: "Active",
+      npciApbStatus: "Enabled",
+      npciDbtStatus: "Active",
       npciSeedingDate: new Date().toISOString().split("T")[0],
       address: "",
       city: "",
       state: "",
       pinCode: "",
       accountType: "Savings",
-      branchName: "Apex Branch",
+      branchName: "Apex Main Branch",
       ifscCode: "APEX0123456",
       nomineeName: "",
       nomineeRelation: "",
@@ -82,329 +86,355 @@ export default function CustomerFormPage() {
     if (isEditMode) {
       const customer = getCustomerById(id);
       if (customer) {
+        if (customer.npciStatus === "Linked" || customer.npciConsentSigned === "Yes") {
+          setTargetSection("npci");
+        } else {
+          setTargetSection("kyc");
+        }
+
         reset({
           fullName: customer.fullName,
           email: customer.email,
           phone: customer.phone,
           accountNumber: customer.accountNumber,
-          balance: customer.balance.toString(),
-          status: customer.status,
+          balance: customer.balance ? customer.balance.toString() : "",
+          status: customer.status || "Active",
           dob: customer.dob || "",
           gender: customer.gender || "Male",
           fatherSpouseName: customer.fatherSpouseName || "",
           motherName: customer.motherName || "",
           panNumber: customer.panNumber || "",
           aadhaarNumber: customer.aadhaarNumber || "",
-          kycStatus: customer.kycStatus || "Pending",
-          npciStatus: customer.npciStatus || "Pending",
-          // KYC subfields
+          kycStatus: customer.kycStatus || "Completed",
+          npciStatus: customer.npciStatus || "Linked",
           kycIdType: customer.kycIdType || "Aadhaar",
           kycDocNumber: customer.kycDocNumber || "",
           kycVerifiedBy: customer.kycVerifiedBy || "Admin",
           kycVerifyDate: customer.kycVerifyDate || new Date().toISOString().split("T")[0],
           kycRemarks: customer.kycRemarks || "",
-          // NPCI subfields
-          npciConsentSigned: customer.npciConsentSigned || "No",
-          npciMapperStatus: customer.npciMapperStatus || "Inactive",
-          npciApbStatus: customer.npciApbStatus || "Disabled",
-          npciDbtStatus: customer.npciDbtStatus || "Inactive",
+          npciConsentSigned: customer.npciConsentSigned || "Yes",
+          npciMapperStatus: customer.npciMapperStatus || "Active",
+          npciApbStatus: customer.npciApbStatus || "Enabled",
+          npciDbtStatus: customer.npciDbtStatus || "Active",
           npciSeedingDate: customer.npciSeedingDate || new Date().toISOString().split("T")[0],
           address: customer.address || "",
           city: customer.city || "",
           state: customer.state || "",
           pinCode: customer.pinCode || "",
           accountType: customer.accountType || "Savings",
-          branchName: customer.branchName || "Apex Branch",
+          branchName: customer.branchName || "Apex Main Branch",
           ifscCode: customer.ifscCode || "APEX0123456",
           nomineeName: customer.nomineeName || "",
           nomineeRelation: customer.nomineeRelation || "",
         });
       } else {
         toast.error("Customer profile not found.");
-        navigate("/customers");
+        navigate("/");
       }
     }
   }, [id, isEditMode, getCustomerById, reset, navigate]);
 
-  const onSubmit = async (data) => {
+  const handleSave = async (data, chosenTarget) => {
     try {
+      const isNpci = chosenTarget === "npci";
+
+      const customerPayload = {
+        ...data,
+        kycStatus: isNpci ? (data.kycStatus || "Pending") : (data.kycStatus || "Completed"),
+        npciStatus: isNpci ? (data.npciStatus || "Linked") : (data.npciStatus || "Pending"),
+        npciConsentSigned: isNpci ? "Yes" : (data.npciConsentSigned || "Yes"),
+        npciMapperStatus: isNpci ? "Active" : (data.npciMapperStatus || "Active"),
+      };
+
       if (isEditMode) {
-        updateCustomer(id, data);
-        toast.success("Customer profile updated successfully!");
-        navigate("/customers");
+        updateCustomer(id, customerPayload);
+        if (isNpci) {
+          toast.success("Customer profile updated in NPCI Section!");
+          navigate("/npci-status");
+        } else {
+          toast.success("Customer profile updated in KYC Section!");
+          navigate("/kyc-status");
+        }
       } else {
-        addCustomer(data);
-        toast.success("New customer registered successfully!");
-        // Reset/refresh form for new input and stay on the page
-        reset({
-          fullName: "",
-          email: "",
-          phone: "",
-          accountNumber: generateRandomAccount(),
-          balance: "",
-          status: "Active",
-          dob: "",
-          gender: "Male",
-          fatherSpouseName: "",
-          motherName: "",
-          panNumber: "",
-          aadhaarNumber: "",
-          kycStatus: "Pending",
-          npciStatus: "Pending",
-          kycIdType: "Aadhaar",
-          kycDocNumber: "",
-          kycVerifiedBy: "Admin",
-          kycVerifyDate: new Date().toISOString().split("T")[0],
-          kycRemarks: "",
-          npciConsentSigned: "No",
-          npciMapperStatus: "Inactive",
-          npciApbStatus: "Disabled",
-          npciDbtStatus: "Inactive",
-          npciSeedingDate: new Date().toISOString().split("T")[0],
-          address: "",
-          city: "",
-          state: "",
-          pinCode: "",
-          accountType: "Savings",
-          branchName: "Apex Branch",
-          ifscCode: "APEX0123456",
-          nomineeName: "",
-          nomineeRelation: "",
-        });
-        setActiveSection("personal");
+        addCustomer(customerPayload);
+        if (isNpci) {
+          toast.success("New customer added to NPCI Section!");
+          navigate("/npci-status");
+        } else {
+          toast.success("New customer added to KYC Section!");
+          navigate("/kyc-status");
+        }
       }
     } catch (error) {
       console.error(error);
-      toast.error("An error occurred while saving the profile.");
+      toast.error("An error occurred while saving customer.");
     }
   };
 
-  const sections = [
-    { id: "personal", label: "Personal Details", icon: User },
-    { id: "kyc", label: "KYC Details", icon: Fingerprint },
-    { id: "address", label: "Address Information", icon: MapPin },
-    { id: "account", label: "Account & NPCI Details", icon: CreditCard },
-  ];
-
-  // Helper to check if a section contains any validation errors
-  const hasSectionErrors = (sectionId) => {
-    if (sectionId === "personal") {
-      return !!(errors.fullName || errors.email || errors.phone || errors.dob || errors.gender || errors.fatherSpouseName || errors.motherName);
-    }
-    if (sectionId === "kyc") {
-      return !!(errors.aadhaarNumber || errors.panNumber || errors.kycStatus || errors.kycIdType || errors.kycDocNumber || errors.kycVerifiedBy || errors.kycVerifyDate);
-    }
-    if (sectionId === "address") {
-      return !!(errors.address || errors.city || errors.state || errors.pinCode);
-    }
-    if (sectionId === "account") {
-      return !!(errors.accountNumber || errors.accountType || errors.branchName || errors.ifscCode || errors.balance || errors.status || errors.npciStatus || errors.npciConsentSigned || errors.npciMapperStatus || errors.npciApbStatus || errors.npciDbtStatus || errors.npciSeedingDate);
-    }
-    return false;
-  };
+  const backLink = modeParam === "npci" ? "/npci-status" : modeParam === "kyc" ? "/kyc-status" : "/";
+  const backLabel = modeParam === "npci" ? "Back to NPCI Panel" : modeParam === "kyc" ? "Back to KYC Panel" : "Back to Dashboard";
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 animate-fade-in">
-      {/* Back link & Title */}
+    <div className="max-w-4xl mx-auto space-y-8 animate-fade-in pb-12">
+      {/* Header */}
       <div className="space-y-4">
         <Link
-          to="/customers"
+          to={backLink}
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to customers
+          {backLabel}
         </Link>
         <div>
           <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            {isEditMode ? "Edit Customer Profile" : "Register New Account"}
+            {isEditMode 
+              ? "Edit Customer Details" 
+              : modeParam === "kyc"
+              ? "Add Customer for KYC Verification"
+              : modeParam === "npci"
+              ? "Add Customer for NPCI Mapping"
+              : "Add New Customer"}
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {isEditMode
-              ? "Update comprehensive credentials, verification status, and account parameters."
-              : "Register a fully detailed client profile with complete banking metadata."}
+            {modeParam === "kyc"
+              ? "Register customer directly into the KYC Verification database."
+              : modeParam === "npci"
+              ? "Register customer directly into the NPCI Aadhaar Mapping database."
+              : "Fill customer details and select which section (KYC or NPCI) this customer belongs to."}
           </p>
         </div>
       </div>
 
-      {/* Section Tab Switchers */}
-      <div className="flex overflow-x-auto pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 gap-2 border-b border-slate-200 dark:border-slate-800">
-        {sections.map((sec) => {
-          const Icon = sec.icon;
-          const isErroneous = hasSectionErrors(sec.id);
-          return (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => setActiveSection(sec.id)}
-              className={`flex items-center gap-2 px-4 py-3 text-sm font-bold border-b-2 whitespace-nowrap transition-all duration-200 cursor-pointer
-                ${
-                  activeSection === sec.id
-                    ? "border-indigo-600 text-indigo-650 dark:text-indigo-400 dark:border-indigo-400"
-                    : "border-transparent text-slate-455 hover:text-slate-800 dark:hover:text-slate-200"
-                }
-              `}
-            >
-              <Icon className="h-4.5 w-4.5" />
-              {sec.label}
-              {isErroneous && (
-                <span className="p-1 rounded-full bg-rose-500 text-white leading-none">
-                  <ShieldAlert className="h-3 w-3" />
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Form Container */}
-      <form
-        onSubmit={handleSubmit(onSubmit)}
-        className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700/50 shadow-lg overflow-hidden"
-      >
-        <div className="p-6 md:p-8">
-          {/* SECTION 1: Personal Details */}
-          <div className={activeSection === "personal" ? "space-y-6" : "hidden"}>
-            <div className="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center gap-2">
-              <User className="h-5 w-5 text-indigo-500" />
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Personal Profile</h2>
+      <form onSubmit={handleSubmit((data) => handleSave(data, targetSection))} className="space-y-8">
+        {/* CARD 1: Customer Personal Details */}
+        <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700/50 shadow-md p-6 md:p-8 space-y-6">
+          <div className="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+              <User className="h-5 w-5" />
             </div>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Full Name */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Full Name</label>
-                <input
-                  type="text"
-                  {...register("fullName")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.fullName ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="E.g. Aarav Sharma"
-                />
-                {errors.fullName && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.fullName.message}</p>}
-              </div>
-
-              {/* DOB */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Date of Birth</label>
-                <input
-                  type="date"
-                  {...register("dob")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all ${errors.dob ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                />
-                {errors.dob && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.dob.message}</p>}
-              </div>
-
-              {/* Gender */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Gender</label>
-                <select
-                  {...register("gender")}
-                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
-                >
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Other">Other</option>
-                </select>
-                {errors.gender && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.gender.message}</p>}
-              </div>
-
-              {/* Phone */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Phone Number</label>
-                <input
-                  type="text"
-                  maxLength={10}
-                  {...register("phone")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.phone ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="10-digit mobile number"
-                />
-                {errors.phone && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.phone.message}</p>}
-              </div>
-
-              {/* Email */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Email Address</label>
-                <input
-                  type="email"
-                  {...register("email")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.email ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="client@example.com"
-                />
-                {errors.email && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.email.message}</p>}
-              </div>
-
-              {/* Father/Spouse Name */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Father's or Spouse's Name</label>
-                <input
-                  type="text"
-                  {...register("fatherSpouseName")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.fatherSpouseName ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="Father / Spouse full name"
-                />
-                {errors.fatherSpouseName && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.fatherSpouseName.message}</p>}
-              </div>
-
-              {/* Mother Name */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Mother's Name</label>
-                <input
-                  type="text"
-                  {...register("motherName")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.motherName ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="Mother's full name"
-                />
-                {errors.motherName && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.motherName.message}</p>}
-              </div>
-            </div>
-
-            <div className="flex justify-end pt-4">
-              <button
-                type="button"
-                onClick={() => setActiveSection("kyc")}
-                className="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-755 rounded-xl transition-all shadow-md cursor-pointer"
-              >
-                Next Step: KYC Details
-              </button>
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                Customer Personal Details
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Essential identity & contact information
+              </p>
             </div>
           </div>
 
-          {/* SECTION 2: KYC & Verification */}
-          <div className={activeSection === "kyc" ? "space-y-6" : "hidden"}>
-            <div className="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center gap-2">
-              <Fingerprint className="h-5 w-5 text-indigo-500" />
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">KYC Verification Form</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Full Name */}
+            <div className="space-y-1.5">
+              <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                Full Name <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                {...register("fullName")}
+                className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${
+                  errors.fullName ? "border-rose-500" : "border-slate-200 dark:border-slate-700/80"
+                }`}
+                placeholder="E.g. Aarav Sharma"
+              />
+              {errors.fullName && (
+                <p className="text-xs text-rose-500 flex items-center gap-1">
+                  <AlertCircle className="h-3 w-3" />
+                  {errors.fullName.message}
+                </p>
+              )}
+            </div>
+
+            {/* Mobile Number */}
+            <div className="space-y-1.5">
+              <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                Mobile Phone Number <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                {...register("phone")}
+                maxLength={10}
+                className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${
+                  errors.phone ? "border-rose-500" : "border-slate-200 dark:border-slate-700/80"
+                }`}
+                placeholder="10-digit mobile number"
+              />
+              {errors.phone && (
+                <p className="text-xs text-rose-500 flex items-center gap-1">
+                  <AlertCircle className="h-3 w-3" />
+                  {errors.phone.message}
+                </p>
+              )}
+            </div>
+
+            {/* Email Address */}
+            <div className="space-y-1.5">
+              <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                Email Address <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="email"
+                {...register("email")}
+                className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${
+                  errors.email ? "border-rose-500" : "border-slate-200 dark:border-slate-700/80"
+                }`}
+                placeholder="client@example.com"
+              />
+              {errors.email && (
+                <p className="text-xs text-rose-500 flex items-center gap-1">
+                  <AlertCircle className="h-3 w-3" />
+                  {errors.email.message}
+                </p>
+              )}
+            </div>
+
+            {/* Account Number */}
+            <div className="space-y-1.5">
+              <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                Bank Account Number <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                {...register("accountNumber")}
+                className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl font-mono text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all ${
+                  errors.accountNumber ? "border-rose-500" : "border-slate-200 dark:border-slate-700/80"
+                }`}
+              />
+            </div>
+
+            {/* Address */}
+            <div className="space-y-1.5 md:col-span-2">
+              <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                Full Address
+              </label>
+              <input
+                type="text"
+                {...register("address")}
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all"
+                placeholder="House No, Street, Landmark..."
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* CARD 2: Field / Section Selection (ONLY shown when opened from Dashboard, hidden on KYC & NPCI pages) */}
+        {showSectionChooser && (
+          <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700/50 shadow-md p-6 md:p-8 space-y-6">
+            <div className="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400">
+                <CreditCard className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  Step 2: Select Section to Add Customer Into
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Choose whether this customer is registered for KYC Verification or NPCI Aadhaar Mapping.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Choice A: KYC Section */}
+              <div
+                onClick={() => setTargetSection("kyc")}
+                className={`p-5 rounded-2xl border-2 cursor-pointer transition-all duration-200 flex items-start gap-4 ${
+                  targetSection === "kyc"
+                    ? "border-indigo-600 bg-indigo-50/40 dark:bg-indigo-950/20 shadow-md"
+                    : "border-slate-200 dark:border-slate-700 hover:border-indigo-300"
+                }`}
+              >
+                <div className={`p-3 rounded-xl ${targetSection === "kyc" ? "bg-indigo-600 text-white" : "bg-slate-100 dark:bg-slate-700 text-slate-600"}`}>
+                  <Fingerprint className="h-6 w-6" />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-slate-900 dark:text-white text-base">KYC Verification Section</h3>
+                    {targetSection === "kyc" && <CheckCircle2 className="h-4 w-4 text-indigo-600" />}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Add customer to KYC Verification database and Aadhaar/PAN identity records.
+                  </p>
+                </div>
+              </div>
+
+              {/* Choice B: NPCI Section */}
+              <div
+                onClick={() => setTargetSection("npci")}
+                className={`p-5 rounded-2xl border-2 cursor-pointer transition-all duration-200 flex items-start gap-4 ${
+                  targetSection === "npci"
+                    ? "border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/20 shadow-md"
+                    : "border-slate-200 dark:border-slate-700 hover:border-emerald-300"
+                }`}
+              >
+                <div className={`p-3 rounded-xl ${targetSection === "npci" ? "bg-emerald-600 text-white" : "bg-slate-100 dark:bg-slate-700 text-slate-600"}`}>
+                  <LinkIcon className="h-6 w-6" />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-slate-900 dark:text-white text-base">NPCI Mapping Section</h3>
+                    {targetSection === "npci" && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Add customer to NPCI Aadhaar seeding, DBT benefit transfer, and APB mapper.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* CARD 3: Specific Fields based on chosen Section */}
+        {targetSection === "kyc" ? (
+          /* KYC Fields */
+          <div className="bg-white dark:bg-slate-800 rounded-2xl border-2 border-indigo-500/30 dark:border-indigo-500/20 shadow-lg p-6 md:p-8 space-y-6 animate-fade-in">
+            <div className="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+                <Fingerprint className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  KYC Verification Details
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Identity proof and verification status for KYC record
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {/* Aadhaar Number */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Aadhaar Number (12 Digits)</label>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  Aadhaar Number (12 Digits)
+                </label>
                 <input
                   type="text"
-                  maxLength={12}
                   {...register("aadhaarNumber")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.aadhaarNumber ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="12-digit UID"
+                  maxLength={12}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl font-mono text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all"
+                  placeholder="12-digit Aadhaar UID"
                 />
-                {errors.aadhaarNumber && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.aadhaarNumber.message}</p>}
               </div>
 
               {/* PAN Number */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">PAN Card Number</label>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  PAN Card Number
+                </label>
                 <input
                   type="text"
-                  maxLength={10}
                   {...register("panNumber")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.panNumber ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
+                  maxLength={10}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl font-mono text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all uppercase"
                   placeholder="E.g. ABCDE1234F"
                 />
-                {errors.panNumber && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.panNumber.message}</p>}
               </div>
 
-              {/* KYC ID Proof Type */}
+              {/* Identity Document Type */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">KYC Proof of Identity Type</label>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  KYC Proof Document Type
+                </label>
                 <select
                   {...register("kycIdType")}
                   className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
@@ -414,402 +444,214 @@ export default function CustomerFormPage() {
                   <option value="Passport">Passport</option>
                   <option value="Voter ID">Voter ID Card</option>
                 </select>
-                {errors.kycIdType && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.kycIdType.message}</p>}
               </div>
 
-              {/* KYC Proof Doc Number */}
+              {/* Document Number */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">KYC Proof Doc/ID Number</label>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  Document ID Number
+                </label>
                 <input
                   type="text"
                   {...register("kycDocNumber")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.kycDocNumber ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="Identity Document ID number"
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all"
+                  placeholder="Identity document number"
                 />
-                {errors.kycDocNumber && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.kycDocNumber.message}</p>}
-              </div>
-
-              {/* KYC Verified By */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Verified By Officer</label>
-                <input
-                  type="text"
-                  {...register("kycVerifiedBy")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.kycVerifiedBy ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="Officer name / ID"
-                />
-                {errors.kycVerifiedBy && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.kycVerifiedBy.message}</p>}
-              </div>
-
-              {/* KYC Verify Date */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Verification Date</label>
-                <input
-                  type="date"
-                  {...register("kycVerifyDate")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all ${errors.kycVerifyDate ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                />
-                {errors.kycVerifyDate && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.kycVerifyDate.message}</p>}
               </div>
 
               {/* KYC Status */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">KYC Status</label>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  KYC Verification Status
+                </label>
                 <select
                   {...register("kycStatus")}
-                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm font-bold focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
                 >
-                  <option value="Pending">Pending</option>
-                  <option value="Completed">Completed</option>
-                  <option value="Failed">Failed</option>
+                  <option value="Completed">Completed (Verified)</option>
+                  <option value="Pending">Pending Verification</option>
                 </select>
-                {errors.kycStatus && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.kycStatus.message}</p>}
               </div>
 
-              {/* Remarks */}
-              <div className="space-y-1.5 md:col-span-2">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">KYC Verification Remarks</label>
-                <textarea
-                  rows={2}
-                  {...register("kycRemarks")}
-                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all"
-                  placeholder="Verification comments/log (e.g. signature matched, documents uploaded)"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-between pt-4">
-              <button
-                type="button"
-                onClick={() => setActiveSection("personal")}
-                className="px-5 py-2.5 text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 rounded-xl transition-all cursor-pointer"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSection("address")}
-                className="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-755 rounded-xl transition-all shadow-md cursor-pointer"
-              >
-                Next Step: Address Details
-              </button>
-            </div>
-          </div>
-
-          {/* SECTION 3: Address Information */}
-          <div className={activeSection === "address" ? "space-y-6" : "hidden"}>
-            <div className="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center gap-2">
-              <MapPin className="h-5 w-5 text-indigo-500" />
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Permanent Address</h2>
-            </div>
-
-            <div className="space-y-6">
-              {/* Permanent Address */}
+              {/* Verification Officer */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Full Address</label>
-                <textarea
-                  rows={2}
-                  {...register("address")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.address ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="Street, apartment, village, etc."
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  Verified By Officer
+                </label>
+                <input
+                  type="text"
+                  {...register("kycVerifiedBy")}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
                 />
-                {errors.address && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.address.message}</p>}
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {/* City */}
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">City</label>
-                  <input
-                    type="text"
-                    {...register("city")}
-                    className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.city ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                    placeholder="E.g. Ahmedabad"
-                  />
-                  {errors.city && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.city.message}</p>}
-                </div>
-
-                {/* State */}
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">State</label>
-                  <input
-                    type="text"
-                    {...register("state")}
-                    className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.state ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                    placeholder="E.g. Gujarat"
-                  />
-                  {errors.state && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.state.message}</p>}
-                </div>
-
-                {/* Pin Code */}
-                <div className="space-y-1.5">
-                  <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Pin Code (6 Digits)</label>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    {...register("pinCode")}
-                    className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.pinCode ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                    placeholder="380001"
-                  />
-                  {errors.pinCode && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.pinCode.message}</p>}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-between pt-4">
-              <button
-                type="button"
-                onClick={() => setActiveSection("kyc")}
-                className="px-5 py-2.5 text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 rounded-xl transition-all cursor-pointer"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSection("account")}
-                className="px-5 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-755 rounded-xl transition-all shadow-md cursor-pointer"
-              >
-                Next Step: Account Configuration
-              </button>
             </div>
           </div>
-
-          {/* SECTION 4: Account Configuration & NPCI Seeding */}
-          <div className={activeSection === "account" ? "space-y-6" : "hidden"}>
-            <div className="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center gap-2">
-              <CreditCard className="h-5 w-5 text-indigo-500" />
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">Bank Account & NPCI Aadhaar Mapping</h2>
+        ) : (
+          /* NPCI Fields */
+          <div className="bg-white dark:bg-slate-800 rounded-2xl border-2 border-emerald-500/30 dark:border-emerald-500/20 shadow-lg p-6 md:p-8 space-y-6 animate-fade-in">
+            <div className="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
+                <LinkIcon className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  NPCI Aadhaar Mapping Details
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Seeding parameters for central mapper & payment bridge
+                </p>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Account Number */}
+              {/* Aadhaar Number */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Account Number</label>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  Aadhaar Number (12 Digits)
+                </label>
                 <input
                   type="text"
-                  maxLength={10}
-                  {...register("accountNumber")}
-                  disabled={isEditMode}
-                  className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 placeholder-slate-400 transition-all
-                    ${isEditMode ? "bg-slate-100 text-slate-500 border-slate-200 cursor-not-allowed dark:bg-slate-900/60 dark:text-slate-500 dark:border-slate-800" : "bg-slate-50 dark:bg-slate-900 dark:text-slate-100"}
-                    ${errors.accountNumber && !isEditMode ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}
-                  `}
+                  {...register("aadhaarNumber")}
+                  maxLength={12}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl font-mono text-sm focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 dark:text-slate-100 placeholder-slate-400 transition-all"
+                  placeholder="12-digit Aadhaar UID"
                 />
-                {isEditMode && <p className="text-[10px] text-slate-400 dark:text-slate-500">Account number cannot be modified.</p>}
-                {errors.accountNumber && !isEditMode && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.accountNumber.message}</p>}
               </div>
 
-              {/* Account Type */}
+              {/* NPCI Status */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Account Type</label>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  NPCI Mapping Status
+                </label>
                 <select
-                  {...register("accountType")}
-                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
+                  {...register("npciStatus")}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm font-bold focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 dark:text-slate-100 transition-all"
                 >
-                  <option value="Savings">Savings Account</option>
-                  <option value="Current">Current Account</option>
-                  <option value="Fixed Deposit">Fixed Deposit</option>
-                  <option value="Recurring Deposit">Recurring Deposit</option>
+                  <option value="Linked">Linked (Seeded Active)</option>
+                  <option value="Pending">Pending Mapper Confirmation</option>
                 </select>
-                {errors.accountType && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.accountType.message}</p>}
               </div>
 
-              {/* Branch Name */}
+              {/* Consent Signed */}
               <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Branch Name</label>
-                <input
-                  type="text"
-                  {...register("branchName")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.branchName ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="Apex Branch"
-                />
-                {errors.branchName && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.branchName.message}</p>}
-              </div>
-
-              {/* IFSC Code */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">IFSC Code</label>
-                <input
-                  type="text"
-                  {...register("ifscCode")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.ifscCode ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="APEX0123456"
-                />
-                {errors.ifscCode && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.ifscCode.message}</p>}
-              </div>
-
-              {/* Balance */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">{isEditMode ? "Current Balance (INR)" : "Initial Deposit (INR)"}</label>
-                <input
-                  type="text"
-                  {...register("balance")}
-                  className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all ${errors.balance ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                  placeholder="0.00"
-                />
-                {errors.balance && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.balance.message}</p>}
-              </div>
-
-              {/* Account Status */}
-              <div className="space-y-1.5">
-                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Account Status</label>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  NPCI Consent Form Signed
+                </label>
                 <select
-                  {...register("status")}
-                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
+                  {...register("npciConsentSigned")}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 dark:text-slate-100 transition-all"
+                >
+                  <option value="Yes">Yes (Signed)</option>
+                  <option value="No">No</option>
+                </select>
+              </div>
+
+              {/* Mapper Status */}
+              <div className="space-y-1.5">
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  Central Mapper Status
+                </label>
+                <select
+                  {...register("npciMapperStatus")}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 dark:text-slate-100 transition-all"
                 >
                   <option value="Active">Active</option>
-                  <option value="Blocked">Blocked</option>
+                  <option value="Inactive">Inactive</option>
                 </select>
-                {errors.status && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.status.message}</p>}
               </div>
 
-              {/* NPCI Aadhaar Mapping Header */}
-              <div className="md:col-span-2 pt-4 border-t border-slate-150 dark:border-slate-700 space-y-4">
-                <div className="flex items-center gap-2">
-                  <LinkIcon className="h-4.5 w-4.5 text-indigo-500" />
-                  <h3 className="text-md font-bold text-slate-800 dark:text-slate-200">NPCI Aadhaar Mapping Configuration</h3>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* NPCI Consent Signed */}
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Aadhaar Seeding Consent Form Signed?</label>
-                    <select
-                      {...register("npciConsentSigned")}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
-                    >
-                      <option value="Yes">Yes (Consent Form Signed)</option>
-                      <option value="No">No (Not Signed)</option>
-                    </select>
-                    {errors.npciConsentSigned && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.npciConsentSigned.message}</p>}
-                  </div>
-
-                  {/* NPCI Mapper Status */}
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">NPCI Mapper Status</label>
-                    <select
-                      {...register("npciMapperStatus")}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
-                    >
-                      <option value="Active">Active (Seeded inside Central Mapper)</option>
-                      <option value="Inactive">Inactive</option>
-                    </select>
-                    {errors.npciMapperStatus && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.npciMapperStatus.message}</p>}
-                  </div>
-
-                  {/* APB Status */}
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Aadhaar Payment Bridge (APB) Channel</label>
-                    <select
-                      {...register("npciApbStatus")}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
-                    >
-                      <option value="Enabled">Enabled (Direct Transfers Allowed)</option>
-                      <option value="Disabled">Disabled</option>
-                    </select>
-                    {errors.npciApbStatus && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.npciApbStatus.message}</p>}
-                  </div>
-
-                  {/* DBT Status */}
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">DBT Benefit Status</label>
-                    <select
-                      {...register("npciDbtStatus")}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
-                    >
-                      <option value="Active">Active (Receiving DBT payments)</option>
-                      <option value="Inactive">Inactive</option>
-                    </select>
-                    {errors.npciDbtStatus && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.npciDbtStatus.message}</p>}
-                  </div>
-
-                  {/* Seeding Date */}
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Aadhaar Seeding / NPCI Date</label>
-                    <input
-                      type="date"
-                      {...register("npciSeedingDate")}
-                      className={`w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all ${errors.npciSeedingDate ? "border-rose-500 focus:ring-rose-500/10 focus:border-rose-500" : "border-slate-200 dark:border-slate-700/80"}`}
-                    />
-                    {errors.npciSeedingDate && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.npciSeedingDate.message}</p>}
-                  </div>
-
-                  {/* NPCI status summary */}
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Combined Seeding Status</label>
-                    <select
-                      {...register("npciStatus")}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 transition-all"
-                    >
-                      <option value="Pending">Pending Validation</option>
-                      <option value="Linked">Linked successfully</option>
-                      <option value="Not Linked">Not Linked</option>
-                    </select>
-                    {errors.npciStatus && <p className="text-xs text-rose-500 flex items-center gap-1"><AlertCircle className="h-3 w-3" />{errors.npciStatus.message}</p>}
-                  </div>
-                </div>
+              {/* APB Status */}
+              <div className="space-y-1.5">
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  APB Payment Bridge
+                </label>
+                <select
+                  {...register("npciApbStatus")}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 dark:text-slate-100 transition-all"
+                >
+                  <option value="Enabled">Enabled</option>
+                  <option value="Disabled">Disabled</option>
+                </select>
               </div>
 
-              {/* Nominee Details Section */}
-              <div className="md:col-span-2 pt-4 border-t border-slate-150 dark:border-slate-700 space-y-4">
-                <div className="flex items-center gap-2">
-                  <Heart className="h-4.5 w-4.5 text-indigo-500" />
-                  <h3 className="text-md font-bold text-slate-800 dark:text-slate-200">Nominee Information (Optional)</h3>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Nominee Name */}
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Nominee Full Name</label>
-                    <input
-                      type="text"
-                      {...register("nomineeName")}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all"
-                      placeholder="Nominee full name"
-                    />
-                  </div>
-
-                  {/* Nominee Relation */}
-                  <div className="space-y-1.5">
-                    <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">Nominee Relation</label>
-                    <input
-                      type="text"
-                      {...register("nomineeRelation")}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:text-slate-100 placeholder-slate-400 transition-all"
-                      placeholder="E.g. Spouse, Mother, Father"
-                    />
-                  </div>
-                </div>
+              {/* DBT Status */}
+              <div className="space-y-1.5">
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-350">
+                  DBT Direct Benefit Transfer
+                </label>
+                <select
+                  {...register("npciDbtStatus")}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 dark:text-slate-100 transition-all"
+                >
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                </select>
               </div>
-            </div>
-
-            <div className="flex justify-between pt-4">
-              <button
-                type="button"
-                onClick={() => setActiveSection("address")}
-                className="px-5 py-2.5 text-sm font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 rounded-xl transition-all cursor-pointer"
-              >
-                Back
-              </button>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Actions Footer */}
-        <div className="px-6 py-4 bg-slate-50/50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-700 flex justify-end gap-3.5">
+        {/* Submit Actions Footer */}
+        <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700/50 shadow-md p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <Link
-            to="/customers"
-            className="px-5 py-2.5 text-sm font-semibold rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-all border border-slate-200 dark:border-slate-700"
+            to={backLink}
+            className="px-5 py-2.5 text-sm font-semibold rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-all"
           >
             Cancel
           </Link>
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="px-5 py-2.5 inline-flex items-center gap-2 text-sm font-semibold rounded-xl text-white bg-indigo-600 hover:bg-indigo-755 disabled:opacity-50 transition-all shadow-md shadow-indigo-600/20 cursor-pointer font-bold"
-          >
-            <Save className="h-4.5 w-4.5" />
-            {isEditMode ? "Save Customer Details" : "Register Account"}
-          </button>
+
+          {showSectionChooser ? (
+            /* Dashboard mode: show both target choice buttons */
+            <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
+              <button
+                type="submit"
+                onClick={() => setTargetSection("npci")}
+                disabled={isSubmitting}
+                className={`w-full sm:w-auto px-6 py-3 inline-flex items-center justify-center gap-2 text-sm font-black rounded-xl text-white transition-all shadow-md cursor-pointer ${
+                  targetSection === "npci"
+                    ? "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30 scale-[1.02]"
+                    : "bg-emerald-800/80 hover:bg-emerald-700 opacity-80"
+                }`}
+              >
+                <LinkIcon className="h-4.5 w-4.5" />
+                Add to NPCI Section
+              </button>
+
+              <button
+                type="submit"
+                onClick={() => setTargetSection("kyc")}
+                disabled={isSubmitting}
+                className={`w-full sm:w-auto px-6 py-3 inline-flex items-center justify-center gap-2 text-sm font-black rounded-xl text-white transition-all shadow-md cursor-pointer ${
+                  targetSection === "kyc"
+                    ? "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-600/30 scale-[1.02]"
+                    : "bg-indigo-800/80 hover:bg-indigo-700 opacity-80"
+                }`}
+              >
+                <Fingerprint className="h-4.5 w-4.5" />
+                Add to KYC Section
+              </button>
+            </div>
+          ) : targetSection === "npci" ? (
+            /* Direct NPCI mode: single NPCI submit button */
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full sm:w-auto px-8 py-3.5 inline-flex items-center justify-center gap-2 text-sm font-black rounded-xl text-white bg-emerald-600 hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-600/25 cursor-pointer"
+            >
+              <LinkIcon className="h-5 w-5" />
+              Save to NPCI Section
+            </button>
+          ) : (
+            /* Direct KYC mode: single KYC submit button */
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full sm:w-auto px-8 py-3.5 inline-flex items-center justify-center gap-2 text-sm font-black rounded-xl text-white bg-indigo-600 hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-600/25 cursor-pointer"
+            >
+              <Fingerprint className="h-5 w-5" />
+              Save to KYC Section
+            </button>
+          )}
         </div>
       </form>
     </div>
